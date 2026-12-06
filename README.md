@@ -7,6 +7,11 @@ each one, checks its Δv, and writes the maneuver nodes and a stock alarm before
 
 The window is in flight, in the map view and in the Tracking Station (toolbar button: a ring with four dots).
 
+Video: two rockets with four relays each, two rings over Kerbin — https://youtu.be/uusJE2W4BGY (spoken in Russian,
+English audio by YouTube's automatic dubbing).
+
+Forum topic: https://forum.kerbalspaceprogram.com/topic/232301-112x-relay-formation-010-spread-relay-satellites-into-an-even-ring-one-period-one-plane-equal-gaps/
+
 ## What it plans
 
 - **The formation's orbit**: circular; its altitude is a field (empty — the mean semi-major axis of the marked relays, so
