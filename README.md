@@ -2,7 +2,7 @@
 
 Spreads the relay satellites of one body over one orbit: one period, one plane, equal gaps. You drop the relays roughly
 where they belong, open the window, mark which of them form the ring, press **Count** — the window plans the maneuvers of
-each one, checks its Δv, and writes the maneuver nodes and a stock alarm before each burn. You fly the burns yourself
+each one, checks its Δv, and writes the maneuver nodes and an alarm before each burn. You fly the burns yourself
 (MechJeb or by hand), then **Count again**: those in their places are «in formation», the rest get small corrections.
 
 The window is in flight, in the map view and in the Tracking Station (toolbar button: a ring with four dots).
@@ -49,8 +49,10 @@ orbit's period (a weak engine, a low orbit) lands less exactly — count again a
 
 - maneuver nodes into each relay's flight plan — a loaded vessel through its solver, a vessel not loaded into the flight
   plan the game keeps for it (the nodes appear when you switch to it);
-- a stock alarm before each burn («<relay>: formation, maneuver 2 of 4», with the Δv and the burn time), linked to the
-  relay, stopping the time warp.
+- an alarm before each burn («<relay>: formation, maneuver 2 of 4», with the Δv and the burn time), linked to the relay,
+  stopping the time warp. It goes to the stock alarm clock; when another mod switched that one off
+  (StockAlarmClockDisabler) — to [Kerbal Alarm Clock](https://forum.kerbalspaceprogram.com/topic/230939-112x-kerbal-alarm-clock-updated/),
+  if it is installed. With neither, the window says that no alarms are set; the nodes are written all the same.
 
 Nodes and alarms the window wrote before for the relays of the body are replaced. Nodes not written by the window are
 not touched without asking: delete them and write, or leave those relays and write the rest.
@@ -62,8 +64,10 @@ inclination fields change, or by the button **New formation**.
 
 ## When it is available
 
-Career and science games: the tech node **Improved Unmanned** (`advUnmanned`, the first node where the usual probe cores
-hold a full SAS — «maneuver», «target»). Career: also the Mission Control level of maneuver nodes and the Tracking Station
+Career and science games: the tech node **Advanced Unmanned Tech** (`advUnmanned`, the first node where the usual probe
+cores hold a full SAS — «maneuver», «target»). In another tech tree that leaves this node without parts (Gradual
+Progression Tech Tree hides it) or has no such node: any node with a probe core that holds a full SAS; the window names the
+cheapest one. Career: also the Mission Control level of maneuver nodes and the Tracking Station
 level of patched conics. Until then the window says what is missing and its buttons are grey. Sandbox — always.
 
 ## Installation
@@ -86,7 +90,7 @@ None of them takes a group, spreads all of it and checks the fuel of each.
 
 ## Requirements
 
-KSP 1.12, nothing else.
+KSP 1.12, nothing else. Kerbal Alarm Clock is optional: it is used only when the stock alarm clock is switched off.
 
 ## Building
 
@@ -101,7 +105,8 @@ orbit math and the planner without the game.
 
 ## License
 
-GPL v3 (the window kit comes from Homestead, same author, GPL v3). Author: Geny.
+GPL v3 (the window kit comes from Homestead, same author, GPL v3). Author: Geny. The link to Kerbal Alarm Clock follows its
+author's `KACWrapper.cs` (David Tregoning, MIT) — see `GameData/RelayFormation/CREDITS.txt`.
 
 ## AI disclosure
 
@@ -115,8 +120,10 @@ tested in game.
 «Строй ретрансляторов» разводит спутники связи одного тела по одной орбите: один период, одна плоскость, равные
 промежутки. Ретрансляторы сбрасываются примерно на место, в окне (полёт, карта, станция слежения) отмечаются те, что
 идут в строй, — «Посчитать»: окно планирует манёвры каждого (поворот плоскости, переход на высоту строя, фазирование),
-проверяет Δv, ставит узлы манёвра и будильник перед каждым манёвром. Выполняете сами (MechJeb или вручную), потом
+проверяет Δv, ставит узлы манёвра и будильник перед каждым манёвром (стоковый; если стоковые часы выключены другим модом —
+в Kerbal Alarm Clock). Выполняете сами (MechJeb или вручную), потом
 «Посчитать ещё раз». Снятый с отметки ретранслятор не мешает; отклонение наклона больше допуска (10 %, для полярной
 9°) — ошибка; ретранслятор без двигателя, топлива, электричества или Δv стоит якорем, остальные встают вокруг него.
-Открывается узлом «Улучшенные беспилотники»; в карьере нужны ещё узлы манёвра (Центр управления) и траектории
+Открывается узлом «Улучшенные беспилотники», а в чужом дереве технологий, где этот узел пуст, — любым узлом с зондом, у
+которого полный SAS; в карьере нужны ещё узлы манёвра (Центр управления) и траектории
 (Станция слежения).

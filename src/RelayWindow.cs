@@ -457,7 +457,8 @@ namespace RelayFormation
             else
             {
                 writeButton.SetEnabled(true);
-                writeButton.SetTip(L("TipWrite"));
+                string noAlarms = Alarms.Obstacle;
+                writeButton.SetTip(noAlarms != null ? L("TipWrite") + "\n\n" + L(noAlarms) : L("TipWrite"));
             }
             foreach (var row in resultRows) UpdateFirst(row, ut);
             window.FitHeight();
@@ -771,7 +772,7 @@ namespace RelayFormation
             if (sc == null || result == null || body == null) return;
             // counted again at this moment: the burns of the table may be minutes old
             Count();
-            if (result.Verdict != Verdict.Ok) return;
+            if (result == null || result.Verdict != Verdict.Ok) return;   // null — the count failed, the window says so
             var foreign = resultRelays.Where(r => NodeWriter.Foreign(r.Vessel, sc) > 0).ToList();
             if (foreign.Count == 0)
             {
@@ -791,7 +792,8 @@ namespace RelayFormation
         {
             var sc = FormationScenario.Instance;
             if (sc == null || result == null) return;
-            int nodes = 0, relaysWritten = 0, skipped = 0, alarmsFailed = 0, alarmsLate = 0;
+            int nodes = 0, relaysWritten = 0, skipped = 0;
+            var alarms = new Alarms.Tally();
             var failed = new List<string>();
             // Each relay on its own: one that fails does not leave the rest with the old plan.
             foreach (var info in resultRelays)
@@ -813,9 +815,7 @@ namespace RelayFormation
                     NodeWriter.Clear(info.Vessel, sc, replaceForeign && hasForeign && member);
                     if (row.Status == RowStatus.Planned)
                     {
-                        var (af, al) = NodeWriter.Write(info.Vessel, row, sc);
-                        alarmsFailed += af;
-                        alarmsLate += al;
+                        alarms.Add(NodeWriter.Write(info.Vessel, row, sc));
                         nodes += row.Burns.Count;
                         relaysWritten++;
                     }
@@ -827,6 +827,8 @@ namespace RelayFormation
                 }
             }
             sc.Prune(Planetarium.GetUniversalTime());
+            int kept = sc.Writes.Values.Sum(Alarms.Kept);
+            if (kept > 0) Log.Info($"{kept} old alarm(s) are in a clock that is not running now: they go with the first writing after it is back");
             // The formation is kept for «count again» only when the whole plan went in.
             var prefs = Prefs();
             if (failed.Count == 0 && skipped == 0)
@@ -836,11 +838,21 @@ namespace RelayFormation
                 prefs.WrittenInclination = prefs.Inclination;
             }
             string msg = nodes > 0 ? L("Written", nodes, relaysWritten) : L("WrittenNone");
+            if (alarms.Set > 0 && alarms.Failed == 0)
+                msg += " " + L(Alarms.Current == Alarms.Clock.Kerbal ? "AlarmsAllKerbal" : "AlarmsAll");
             if (skipped > 0) msg += " " + L("WrittenSkipped", skipped);
-            bool bad = failed.Count > 0 || alarmsFailed > 0;
+            bool bad = failed.Count > 0 || alarms.Failed > 0;
             if (failed.Count > 0) msg += "\n" + L("WriteFailed", string.Join(", ", failed));
-            if (alarmsFailed > 0) msg += "\n" + L("AlarmsFailed", alarmsFailed);
-            if (alarmsLate > 0) msg += "\n" + L("AlarmsLate", alarmsLate);
+            if (alarms.Failed > 0)
+            {
+                string noAlarms = Alarms.Obstacle;
+                msg += "\n" + (noAlarms != null ? L(noAlarms)
+                    : alarms.Set > 0 ? L("AlarmsSome", alarms.Set, alarms.Failed)
+                    : L("AlarmsFailed", alarms.Failed));
+                if (noAlarms == "AlarmsKerbalOff")
+                    Log.Warning("Kerbal Alarm Clock is installed but takes no alarms: it did not start in this scene (its errors are above), or its API has changed (a warning of ours is above)");
+            }
+            if (alarms.Late > 0) msg += "\n" + L("AlarmsLate", alarms.Late);
             HsUi.Set(status, msg, bad ? HsStyle.Ember : HsStyle.Leaf);
             ScreenMessages.PostScreenMessage(msg, 6f, ScreenMessageStyle.UPPER_CENTER);
             Log.Info(msg);

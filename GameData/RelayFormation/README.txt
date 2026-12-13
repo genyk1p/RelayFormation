@@ -1,13 +1,15 @@
-Relay Formation 0.1.0
+Relay Formation 0.2.0
 
 Spreads the relay satellites of one body over one orbit: one period, one plane, equal gaps.
 - Mark the relays that form the ring and press Count: the window plans the maneuvers of each
   relay (plane turn, the formation's altitude, phasing), checks its delta-v, and writes the
-  maneuver nodes and a stock alarm before each burn.
+  maneuver nodes and an alarm before each burn.
 - Fly the burns yourself (MechJeb or by hand), then Count again: relays in place stay,
   the rest get small corrections.
 The window is in flight, in the map view and in the Tracking Station (toolbar button:
-a ring with four dots). Career: opens with the tech node Improved Unmanned.
+a ring with four dots). Career: opens with the tech node Advanced Unmanned Tech; in another
+tech tree that leaves this node empty - with any node of a probe core with a full SAS.
+Alarms go to the stock alarm clock; if another mod switched it off - to Kerbal Alarm Clock.
 Requires KSP 1.12, nothing else. Safe to add to an existing save.
 Details: https://github.com/genyk1p/RelayFormation
 
@@ -17,4 +19,4 @@ the author defined the idea and requirements, reviewed the design and tested it 
 
 Мод написан в соавторстве с Claude Code (Anthropic), модель Claude Opus 5.5.
 
-License: GPL v3 (LICENSE.txt). Author: Geny.
+License: GPL v3 (LICENSE.txt). Author: Geny. Credits: CREDITS.txt.

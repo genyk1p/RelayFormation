@@ -41,8 +41,12 @@ namespace RelayFormation
         {
             /// <summary>Times of the maneuver nodes this mod wrote, s.</summary>
             public readonly List<double> NodeUts = new List<double>();
-            /// <summary>Ids of the stock alarms this mod made.</summary>
+            /// <summary>Ids of the alarms this mod made in the stock alarm clock.</summary>
             public readonly List<uint> Alarms = new List<uint>();
+            /// <summary>Ids of the alarms it made in Kerbal Alarm Clock.</summary>
+            public readonly List<string> KerbalAlarms = new List<string>();
+
+            public bool Empty => NodeUts.Count == 0 && Alarms.Count == 0 && KerbalAlarms.Count == 0;
         }
 
         public readonly Dictionary<string, BodyPrefs> Bodies = new Dictionary<string, BodyPrefs>();
@@ -116,11 +120,12 @@ namespace RelayFormation
             }
             foreach (var kv in Writes)
             {
-                if (kv.Value.NodeUts.Count == 0 && kv.Value.Alarms.Count == 0) continue;
+                if (kv.Value.Empty) continue;
                 var n = node.AddNode("WRITTEN");
                 n.AddValue("vessel", kv.Key);
                 foreach (var ut in kv.Value.NodeUts) n.AddValue("node", ut.ToString("R", Inv));
                 foreach (var id in kv.Value.Alarms) n.AddValue("alarm", id);
+                foreach (var id in kv.Value.KerbalAlarms) n.AddValue("kerbalAlarm", id);
             }
         }
 
@@ -162,6 +167,8 @@ namespace RelayFormation
                     if (double.TryParse(s, NumberStyles.Float, Inv, out double ut)) w.NodeUts.Add(ut);
                 foreach (var s in n.GetValues("alarm"))
                     if (uint.TryParse(s, NumberStyles.Integer, Inv, out uint id)) w.Alarms.Add(id);
+                foreach (var s in n.GetValues("kerbalAlarm"))
+                    if (!string.IsNullOrEmpty(s)) w.KerbalAlarms.Add(s);
             }
         }
 
