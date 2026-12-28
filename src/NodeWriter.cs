@@ -42,6 +42,7 @@ namespace RelayFormation
                     if (foreignToo || Ours(n.UT))
                         n.RemoveSelf();
                 solver.UpdateFlightPlan();
+                KeepPlan(v);
             }
             else
             {
@@ -68,6 +69,19 @@ namespace RelayFormation
             return v.flightPlanNode;
         }
 
+        /// <summary>
+        /// A vessel not loaded has a solver while it is the target of the active one (OrbitTargeter attaches it). When the target is dropped the game
+        /// saves the nodes into the vessel's own plan only, and <see cref="SavedPlan"/> or the next save would put the older plan of its
+        /// ProtoVessel over it: what the solver has goes into both at once.
+        /// </summary>
+        static void KeepPlan(Vessel v)
+        {
+            if (v.loaded || v.protoVessel == null || v.patchedConicSolver == null) return;
+            var plan = new ConfigNode("FLIGHTPLAN");
+            v.patchedConicSolver.Save(plan);
+            v.protoVessel.flightPlan = v.flightPlanNode = plan;
+        }
+
         static double ParseUt(ConfigNode n) =>
             double.TryParse(n.GetValue("UT"), NumberStyles.Float, CultureInfo.InvariantCulture, out double ut) ? ut : double.NaN;
 
@@ -89,6 +103,7 @@ namespace RelayFormation
                     node.DeltaV = new Vector3d(b.Node.X, b.Node.Y, b.Node.Z);
                     solver.UpdateFlightPlan();
                 }
+                KeepPlan(v);
             }
             else
             {
@@ -112,8 +127,9 @@ namespace RelayFormation
                 var b = burns[i];
                 double ring = b.Ut - b.Duration / 2 - AlarmLead;
                 bool late = ring < now + 5;
-                if (noClock || !Alarms.Set(v, L("AlarmTitle", v.GetDisplayName(), i + 1, burns.Count),
-                        L("AlarmNotes", BurnName(b.Kind), Num(b.Dv, 2), Duration(b.Duration), i + 1, burns.Count),
+                if (noClock || !Alarms.Set(v, L("AlarmTitle", row.Input.Name, i + 1, burns.Count),
+                        L("AlarmNotes", BurnName(b.Kind), Num(b.Dv, 2), Duration(b.Duration), i + 1, burns.Count)
+                        + (b.Blocked != null ? "\n\n" + L("AlarmBlocked", b.Blocked, RelayWindow.HomeName()) : ""),
                         late ? now + 5 : ring, b.Ut, w))
                 {
                     tally.Failed++;

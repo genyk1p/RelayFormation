@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace RelayFormation
 {
@@ -54,7 +56,8 @@ namespace RelayFormation
                         var alarm = new AlarmTypeRaw
                         {
                             title = title,
-                            description = notes,
+                            // ConfigNode drops a line break at a save; the two characters pass, and the alarm window shows them as a break
+                            description = notes?.Replace("\r", "").Replace("\n", "\\n"),
                             ut = ut,
                             vesselId = v.persistentId,
                             vesselName = v.GetDisplayName(),
@@ -81,6 +84,79 @@ namespace RelayFormation
             return false;
         }
 
+        /// <summary>
+        /// Silences the alarms of a vessel while the formation is flown by itself (<see cref="Run.FormationRun"/>): they would stop its time warp. They stay in
+        /// the clock, and what they did is written down in the save: a game loaded in the middle gets them back (<see cref="Unmute"/>).
+        /// </summary>
+        public static void Mute(FormationScenario.Written w)
+        {
+            if (StockRuns)
+                foreach (uint id in w.Alarms)
+                {
+                    if (w.Muted.ContainsKey(id) || !AlarmClockScenario.TryGetAlarm(id, out var alarm) || alarm.Triggered) continue;
+                    w.Muted[id] = alarm.actions.Duplicate();
+                    alarm.actions.warp = AlarmActions.WarpEnum.DoNothing;
+                    alarm.actions.message = AlarmActions.MessageEnum.No;
+                    alarm.actions.playSound = false;
+                }
+            if (KerbalAlarmClock.Running)
+                foreach (string id in w.KerbalAlarms)
+                    if (!w.MutedKerbal.Contains(id) && KerbalAlarmClock.Silence(id, true)) w.MutedKerbal.Add(id);
+        }
+
+        /// <summary>Gives the silenced alarms of a vessel back what they did.</summary>
+        public static void Unmute(FormationScenario.Written w)
+        {
+            if (StockRuns)
+            {
+                foreach (var m in w.Muted)
+                    if (AlarmClockScenario.TryGetAlarm(m.Key, out var alarm)) alarm.actions = m.Value.Duplicate();
+                w.Muted.Clear();
+            }
+            if (KerbalAlarmClock.Running)
+            {
+                foreach (string id in w.MutedKerbal) KerbalAlarmClock.Silence(id, false);
+                w.MutedKerbal.Clear();
+            }
+        }
+
+        /// <summary>Deletes the alarm of a maneuver that is flown: of those of the vessel, the last before its node.</summary>
+        public static void Done(FormationScenario.Written w, double nodeUt, double before)
+        {
+            if (StockRuns)
+                foreach (uint id in w.Alarms.ToList())
+                {
+                    if (!AlarmClockScenario.TryGetAlarm(id, out var alarm)) w.Alarms.Remove(id);   // the player closed it
+                    else if (alarm.ut <= nodeUt && alarm.ut > before)
+                    {
+                        AlarmClockScenario.DeleteAlarm(id);
+                        w.Alarms.Remove(id);
+                        w.Muted.Remove(id);
+                    }
+                }
+            if (KerbalAlarmClock.Running)
+                foreach (var a in KerbalAlarmClock.All().Where(a => w.KerbalAlarms.Contains(a.id) && a.ut <= nodeUt && a.ut > before).ToList())
+                {
+                    KerbalAlarmClock.Delete(a.id);
+                    w.KerbalAlarms.Remove(a.id);
+                    w.MutedKerbal.Remove(a.id);
+                }
+        }
+
+        /// <summary>The alarms of both clocks that will stop the time: the title and the time, s. One that only shows a message is no reason to wait (Homestead sets such a one for every
+        /// payday); those silenced here are not among them.</summary>
+        public static IEnumerable<(string title, double ut)> Ahead()
+        {
+            if (StockRuns)
+                foreach (var a in AlarmClockScenario.Instance.alarms.Values)
+                    if (!a.Triggered && StopsTime(a)) yield return (a.title, a.ut);
+            if (KerbalAlarmClock.Running)
+                foreach (var a in KerbalAlarmClock.All())
+                    if (!a.rung && a.stops) yield return (a.title, a.ut);
+        }
+
+        public static bool StopsTime(AlarmTypeBase a) => a.HaltWarp || a.PauseGame;
+
         /// <summary>Deletes the alarms this mod set for a vessel. Those of a clock that does not run now are remembered: its
         /// mod may come back with them.</summary>
         public static void Clear(FormationScenario.Written w)
@@ -91,11 +167,13 @@ namespace RelayFormation
                     if (AlarmClockScenario.Instance.alarms.ContainsKey(id))
                         AlarmClockScenario.DeleteAlarm(id);
                 w.Alarms.Clear();
+                w.Muted.Clear();
             }
             if (KerbalAlarmClock.Running)
             {
                 foreach (string id in w.KerbalAlarms) KerbalAlarmClock.Delete(id);
                 w.KerbalAlarms.Clear();
+                w.MutedKerbal.Clear();
             }
         }
 

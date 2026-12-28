@@ -1,6 +1,6 @@
 // Copied from FlightSheet 0.4.3 (KSPMods/FlightSheet/src/UI; there from Homestead 0.8.41, same author, GPL v3): the window kit of the
 // Homestead windows, so this mod looks like them and does not need Homestead. A fix to the kit belongs in all copies
-// (Homestead, NearbyTransfer, FlightSheet, ScanChecklist, LauncherRating, RelayFormation).
+// (Homestead, NearbyTransfer, FlightSheet, ScanChecklist, LauncherRating, RelayFormation, ClipCheck).
 using System;
 using RelayFormation.UI.Core;
 using TMPro;
@@ -86,6 +86,15 @@ namespace RelayFormation.UI
             if (width >= 0) Layout(t, width);
             else Layout(t, flexWidth: 1);
             return t;
+        }
+
+        /// <summary>A text a narrow column may cut: written, and whole in its tooltip.</summary>
+        public static void Whole(TMP_Text t, string s)
+        {
+            if (t.text == (s ?? "")) return;
+            Set(t, s);
+            t.raycastTarget = true;
+            Tooltip(t, s);
         }
 
         /// <summary>Write a text only when it changed: every write rebuilds the text mesh (todo/homestead-ui-design.md).</summary>
@@ -280,7 +289,8 @@ namespace RelayFormation.UI
         Func<bool> get;
         Action<bool> set;
 
-        public static HsToggle Create(Transform parent, string label, Func<bool> get, Action<bool> set)
+        /// <param name="wrap">false — one line, cut by «...» where the row has no room (a table: its rows are one line high).</param>
+        public static HsToggle Create(Transform parent, string label, Func<bool> get, Action<bool> set, bool wrap = true)
         {
             var row = HsUi.Horizontal(parent, "toggle", HsStyle.Step * 2);
             row.gameObject.AddComponent<CanvasRenderer>();
@@ -304,7 +314,7 @@ namespace RelayFormation.UI
             mrt.offsetMin = mrt.offsetMax = Vector2.zero;
             var t = row.gameObject.AddComponent<HsToggle>();
             t.mark = HsUi.Box(markWrap.transform, "mark", HsStyle.Wheat, HsStyle.ToggleMark, HsStyle.ToggleMark);
-            HsUi.Text(row.transform, label, HsStyle.SizeTable, HsStyle.Birch, false, TextAlignmentOptions.MidlineLeft, -1, true);
+            HsUi.Text(row.transform, label, HsStyle.SizeTable, HsStyle.Birch, false, TextAlignmentOptions.MidlineLeft, -1, wrap);
             t.get = get;
             t.set = set;
             t.Refresh();

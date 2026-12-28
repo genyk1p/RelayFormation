@@ -3,7 +3,8 @@
 Spreads the relay satellites of one body over one orbit: one period, one plane, equal gaps. You drop the relays roughly
 where they belong, open the window, mark which of them form the ring, press **Count** — the window plans the maneuvers of
 each one, checks its Δv, and writes the maneuver nodes and an alarm before each burn. You fly the burns yourself
-(MechJeb or by hand), then **Count again**: those in their places are «in formation», the rest get small corrections.
+(MechJeb or by hand), or press **Fly the formation** and MechJeb flies them all, relay after relay. Then **Count again**:
+those in their places are «in formation», the rest get small corrections.
 
 The window is in flight, in the map view and in the Tracking Station (toolbar button: a ring with four dots).
 
@@ -34,6 +35,21 @@ Forum topic: https://forum.kerbalspaceprogram.com/topic/232301-112x-relay-format
 - **Δv**: needed and on board for each relay; on board — the engine or RCS with the most of it on the propellant in the
   tanks (rocket equation); for a vessel not loaded — from the save. An engine on electric charge: a note when no
   generator is seen, or the batteries do not last the longest burn at full thrust.
+- **Several planes** (since 0.3.0): the field «Planes» — one altitude and one inclination, the planes' nodes an angle apart
+  (a field; empty — 180° / planes for a polar formation, since polar planes 180° apart are one plane, 360° / planes for
+  others), and the places of each next plane shifted ahead (a field; empty — half of the gap in a full plane). Turning a
+  plane is expensive, so by itself the window does not spread the relays: each goes to the plane nearest to its orbit, and
+  one farther from it than the inclination tolerance is left out («too far from plane N»). To move a relay, choose its
+  plane with the button in its line: it turns there from any angle, the Δv is in the table. **Spread evenly** (since
+  0.4.0) appears when the planes have different numbers of relays: it chooses the planes for you, as many relays in each
+  as can be, for the least Δv; anchors and relays without the Δv stay. Nothing is written until you write it. **All to
+  the nearest** drops the choice. Each plane has its own ring of places; a plane with fewer relays has wider gaps (a
+  warning says so). Anchors stand in their planes: the first one sets the rings of all
+  planes, and an anchor of another plane that is off its ring makes the formation impossible (both named).
+- **The link at the burn** (since 0.3.0): when from the alarm to the end of a burn the relay seems to be behind a body from
+  the home world — the straight line crossed by a body, with CommNet's occlusion — the relay's line and the alarm say so: a
+  probe without a link may not turn to the burn. Only a warning; links through other relays and the range of antennas are
+  not counted. No warning when «require signal for control» is off or there is a crew aboard.
 - **Times**: the first burn starts an hour after the count at the soonest; burns of different relays never overlap — at
   least 20 minutes from the end of one to the start of the next, time to switch the vessel. A burn whose time is taken
   waits for the next pass of its point of the orbit (the next node, apsis, one more revolution of the transfer or phasing
@@ -61,6 +77,29 @@ The formation written is **kept** for the body (in the save): «Count again» le
 places — those in place stay, those that did not fly yet or flew off get burns to their places, and a relay that flew its
 plan is not given a new one because the mean altitude moved. A new formation is made when the marks or the altitude and
 inclination fields change, or by the button **New formation**.
+
+## Flying it: one button
+
+With [MechJeb](https://github.com/MuMech/MechJeb2) installed and the maneuvers written, the window has the button **Fly the
+formation** (since 0.4.0). The maneuvers are flown one after another, the soonest first:
+the game goes to the relay, MechJeb warps to the burn and flies that one maneuver, the orbit is compared with the plan,
+and so on to the last one. The window then counts the formation again and shows if corrections are needed; it does not
+write them. Every relay of the formation needs MechJeb on board. Before the first maneuver the game is saved as
+`relay_formation`.
+
+It stops by itself, says why, and the button becomes **Go on**:
+
+- before a step — a maneuver of another ship, or an alarm that stops the time and is not of the formation, comes sooner
+  than the maneuver ends (with 20 minutes to spare), another node stands before ours, no engine, fuel, charge or MechJeb;
+- on the way — somebody else stops the time warp (a failure, a storm, a lost link with Kerbalism, an alarm, another mod), a
+  window opens, the game is paused by a mod, you switch the ship, touch the warp or the throttle, delete or move the node,
+  switch the maneuver off in MechJeb;
+- at the burn — the relay has no link and does not obey, has not turned in time, the engine gives no thrust, the maneuver
+  or the orbit after it is not what was planned.
+
+A burn that has begun is always finished by MechJeb, also after **Stop**: only the next relay is not gone to. The pause
+menu, the map and a quicksave do not stop it. Loading a game or leaving the flight does; nothing of it is in the save. While
+the formation is flown its own alarms are silent, afterwards those still ahead ring as before.
 
 ## When it is available
 
@@ -91,6 +130,7 @@ None of them takes a group, spreads all of it and checks the fuel of each.
 ## Requirements
 
 KSP 1.12, nothing else. Kerbal Alarm Clock is optional: it is used only when the stock alarm clock is switched off.
+MechJeb is optional: without it there is no button **Fly the formation**, all the rest is the same.
 
 ## Building
 
@@ -110,7 +150,7 @@ author's `KACWrapper.cs` (David Tregoning, MIT) — see `GameData/RelayFormation
 
 ## AI disclosure
 
-Written together with Claude Code (Anthropic), model Claude Opus 5.5: the AI wrote the code, the author set the idea and
+Written together with Claude Code (Anthropic), models Claude Opus 5.5 and 5.6: the AI wrote the code, the author set the idea and
 tested in game.
 
 ---
@@ -121,9 +161,14 @@ tested in game.
 промежутки. Ретрансляторы сбрасываются примерно на место, в окне (полёт, карта, станция слежения) отмечаются те, что
 идут в строй, — «Посчитать»: окно планирует манёвры каждого (поворот плоскости, переход на высоту строя, фазирование),
 проверяет Δv, ставит узлы манёвра и будильник перед каждым манёвром (стоковый; если стоковые часы выключены другим модом —
-в Kerbal Alarm Clock). Выполняете сами (MechJeb или вручную), потом
-«Посчитать ещё раз». Снятый с отметки ретранслятор не мешает; отклонение наклона больше допуска (10 %, для полярной
+в Kerbal Alarm Clock). Выполняете сами (MechJeb или вручную) или кнопкой «Выполнить строй» (с 0.4.0, если стоит MechJeb):
+манёвры идут один за другим, игра сама переключается на нужный ретранслятор. Впереди чужой манёвр или будильник, поломка,
+буря, нет связи, вы вмешались, манёвр не получился — всё останавливается, причина написана в окне; начатый манёвр MechJeb
+доделывает в любом случае. Потом «Посчитать ещё раз». Снятый с отметки ретранслятор не мешает; отклонение наклона больше допуска (10 %, для полярной
 9°) — ошибка; ретранслятор без двигателя, топлива, электричества или Δv стоит якорем, остальные встают вокруг него.
-Открывается узлом «Улучшенные беспилотники», а в чужом дереве технологий, где этот узел пуст, — любым узлом с зондом, у
+С версии 0.3.0 — несколько плоскостей одной орбиты (поле «Плоскостей», угол между узлами и сдвиг мест между плоскостями;
+плоскость ретранслятора — ближайшая или выбранная кнопкой в его строке; «Разложить поровну» с 0.4.0 выбирает плоскости
+сама, с наименьшим Δv) и предупреждение, если в момент манёвра
+ретранслятор, похоже, за телом от Кербина и без прямой связи. Открывается узлом «Улучшенные беспилотники», а в чужом дереве технологий, где этот узел пуст, — любым узлом с зондом, у
 которого полный SAS; в карьере нужны ещё узлы манёвра (Центр управления) и траектории
 (Станция слежения).

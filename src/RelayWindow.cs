@@ -6,6 +6,7 @@ using System.Text;
 using KSP.Localization;
 using KSP.UI.Screens;
 using RelayFormation.Core;
+using RelayFormation.Run;
 using RelayFormation.UI;
 using RelayFormation.UI.Core;
 using TMPro;
@@ -35,6 +36,10 @@ namespace RelayFormation
         const float Width = 820;
         const float ColOrbit = 190, ColHave = 90, ColEngine = 190;
         const float ColPlace = 50, ColShift = 70, ColPlane = 75, ColDv = 120, ColFirst = 120, ColDrift = 75;
+        /// <summary>Several planes: the plane button of a relay, the plane column of the plan.</summary>
+        const float ColPlaneSel = 64, ColPlaneNo = 50;
+        /// <summary>Most planes the field takes.</summary>
+        const int MaxPlanes = 6;
         const float RefreshSeconds = 1f;
         const float FieldWidth = 64;
 
@@ -59,9 +64,13 @@ namespace RelayFormation
         string resultKey;
 
         TextMeshProUGUI bodyName, gate, empty, altAuto, summary, warnings, status;
-        HsButton prevBody, nextBody, countButton, writeButton, forgetButton;
-        TextMeshProUGUI keptNote;
-        HsField fAlt, fInc, fTol, fDrift, fRevs;
+        HsButton prevBody, nextBody, countButton, writeButton, forgetButton, evenButton, nearestButton, runButton;
+        TextMeshProUGUI keptNote, runText;
+        RectTransform planesRow;
+        /// <summary>The planes of the plan shown can be made more even.</summary>
+        bool canEven;
+        HsField fAlt, fInc, fTol, fDrift, fRevs, fPlanes, fSpacing, fShift;
+        TextMeshProUGUI planesAuto, planeHead, planeNoHead;
         RectTransform relayBox, resultTable, resultBox;
         readonly List<RelayRowUi> relayRows = new List<RelayRowUi>();
         readonly List<ResultRowUi> resultRows = new List<ResultRowUi>();
@@ -73,6 +82,7 @@ namespace RelayFormation
             public RelayInfo Info;
             public HsToggle Toggle;
             public TextMeshProUGUI Orbit, Have, Engine;
+            public HsButton Plane;
         }
 
         sealed class ResultRowUi
@@ -145,6 +155,10 @@ namespace RelayFormation
                 button?.SetFalse(false);
                 HsPrefs.SetValue(WindowId, "open", "0");
             };
+            // The first time. In flight: the left edge, the resource transfer and the flight sheet stand to the right of it; in the
+            // tracking station: past its list of ships.
+            if (!HsPrefs.Get(WindowId).HasValue)
+                window.PlaceAt(new Vector2(HighLogic.LoadedSceneIsFlight ? 6 : 320, HsStyle.WindowStartY));
             try
             {
                 PickBody();
@@ -184,6 +198,7 @@ namespace RelayFormation
             var eh = head.Label(L("ColEngine"), ColEngine, HsStyle.SizeLabel, HsStyle.Lichen);
             HsUi.Tooltip(eh, L("TipEngine"));
             eh.raycastTarget = true;
+            planeHead = Right(head, L("ColPlaneSel"), ColPlaneSel, L("TipPlaneSel"));
             relayBox = (RectTransform)HsUi.Vertical(b, "relays", 0).transform;
             empty = HsUi.Text(b, "", HsStyle.SizeTable, HsStyle.Lichen);
             HsUi.Gap(b, HsStyle.GroupGap);
@@ -201,8 +216,14 @@ namespace RelayFormation
             fDrift = Field(r2.transform, L("FieldDrift"), L("TipDrift"), FieldWidth);
             fRevs = Field(r2.transform, L("FieldRevs"), L("TipRevs"), FieldWidth);
             HsUi.Text(r2.transform, "", HsStyle.SizeLabel, HsStyle.Lichen);
+            var r3 = HsUi.Horizontal(b, "fields3", HsStyle.Step * 2);
+            HsUi.Layout(r3, -1, HsStyle.FieldHeight, 1);
+            fPlanes = Field(r3.transform, L("FieldPlanes"), L("TipPlanes"), FieldWidth);
+            fSpacing = Field(r3.transform, L("FieldSpacing"), L("TipSpacing"), FieldWidth);
+            fShift = Field(r3.transform, L("FieldPlaneShift"), L("TipPlaneShift"), FieldWidth);
+            planesAuto = HsUi.Text(r3.transform, "", HsStyle.SizeLabel, HsStyle.Lichen, false, TextAlignmentOptions.MidlineLeft, -1, false);
             LoadFields();
-            foreach (var f in new[] { fAlt, fInc, fTol, fDrift, fRevs }) f.Changed = FieldsChanged;
+            foreach (var f in new[] { fAlt, fInc, fTol, fDrift, fRevs, fPlanes, fSpacing, fShift }) f.Changed = FieldsChanged;
             HsUi.Gap(b, HsStyle.Step * 2);
             var br = HsUi.Horizontal(b, "count", HsStyle.Step * 3);
             HsUi.Layout(br, -1, HsStyle.ButtonHeight, 1);
@@ -219,6 +240,7 @@ namespace RelayFormation
             resultTable = (RectTransform)HsUi.Vertical(b, "table", 0).transform;
             var rh = new HsRow(resultTable, false);
             rh.Label(L("ColRelay"), -1, HsStyle.SizeLabel, HsStyle.Lichen);
+            planeNoHead = Right(rh, L("ColPlaneNo"), ColPlaneNo, L("TipPlaneNo"));
             Right(rh, L("ColPlace"), ColPlace, L("TipPlace"));
             Right(rh, L("ColShift"), ColShift, L("TipShift"));
             Right(rh, L("ColPlane"), ColPlane, L("TipPlane"));
@@ -228,19 +250,29 @@ namespace RelayFormation
             resultBox = (RectTransform)HsUi.Vertical(resultTable, "rows", 0).transform;
             HsUi.Gap(b, HsStyle.Step * 2);
             warnings = HsUi.Text(b, "", HsStyle.SizeNote, HsStyle.Ember);
+            var pr = HsUi.Horizontal(b, "planes", HsStyle.Step * 3);
+            HsUi.Layout(pr, -1, HsStyle.ButtonHeight, 1);
+            planesRow = (RectTransform)pr.transform;
+            evenButton = HsButton.Create(pr.transform, L("Even"), Even);
+            evenButton.SetTip(L("TipEven"));
+            nearestButton = HsButton.Create(pr.transform, L("Nearest"), NearestPlanes);
+            nearestButton.SetTip(L("TipNearest"));
+            HsUi.Text(pr.transform, "", HsStyle.SizeLabel, HsStyle.Lichen);
             HsUi.Gap(b, HsStyle.Step * 2);
             var wr = HsUi.Horizontal(b, "write", HsStyle.Step * 3);
             HsUi.Layout(wr, -1, HsStyle.ButtonHeight, 1);
             writeButton = HsButton.Create(wr.transform, L("Write"), WriteClicked, true);
+            runButton = HsButton.Create(wr.transform, L("Run"), RunClicked, true);
             HsUi.Text(wr.transform, "", HsStyle.SizeLabel, HsStyle.Lichen);
             status = HsUi.Text(b, "", HsStyle.SizeNote, HsStyle.Leaf);
+            runText = HsUi.Text(b, "", HsStyle.SizeTable, HsStyle.Birch);
             HsUi.Show(resultTable, false);
             HsUi.Show(summary, false);
             HsUi.Show(warnings, false);
             Refresh();
         }
 
-        static void Right(HsRow row, string text, float width, string tip)
+        static TextMeshProUGUI Right(HsRow row, string text, float width, string tip)
         {
             var t = row.Label(text, width, HsStyle.SizeLabel, HsStyle.Lichen);
             t.alignment = TextAlignmentOptions.MidlineRight;
@@ -250,6 +282,7 @@ namespace RelayFormation
                 t.raycastTarget = true;
                 HsUi.Tooltip(t, tip);
             }
+            return t;
         }
 
         static HsField Field(Transform parent, string label, string tip, float width)
@@ -307,6 +340,9 @@ namespace RelayFormation
                 fTol.Text = p.TolerancePct.ToString(CultureInfo.InvariantCulture);
                 fDrift.Text = p.DriftPerYear.ToString(CultureInfo.InvariantCulture);
                 fRevs.Text = p.Revolutions.ToString(CultureInfo.InvariantCulture);
+                fPlanes.Text = p.Planes.ToString(CultureInfo.InvariantCulture);
+                fSpacing.Text = p.SpacingDeg?.ToString(CultureInfo.InvariantCulture) ?? "";
+                fShift.Text = p.PlanePhaseDeg?.ToString(CultureInfo.InvariantCulture) ?? "";
             }
             finally
             {
@@ -328,22 +364,32 @@ namespace RelayFormation
             why = null;
             var p = Prefs();
             int? alt = Read(fAlt), inc = Read(fInc), tol = Read(fTol), drift = Read(fDrift), revs = Read(fRevs);
+            int? planes = Read(fPlanes), spacing = Read(fSpacing), shift = Read(fShift);
             bool altOk = alt == null || alt >= 1;
             bool incOk = inc != null && inc <= 180;
             bool tolOk = tol != null && tol >= 1 && tol <= 100;
             bool driftOk = drift != null && drift >= 1 && drift <= 360;
             bool revsOk = revs != null && revs >= 1 && revs <= 50;
+            bool planesOk = planes != null && planes >= 1 && planes <= MaxPlanes;
+            bool spacingOk = spacing == null || spacing >= 1 && spacing <= 359;
+            bool shiftOk = shift == null || shift <= 359;
             fAlt.SetInvalid(!altOk);
             fInc.SetInvalid(!incOk);
             fTol.SetInvalid(!tolOk);
             fDrift.SetInvalid(!driftOk);
             fRevs.SetInvalid(!revsOk);
+            fPlanes.SetInvalid(!planesOk);
+            fSpacing.SetInvalid(!spacingOk);
+            fShift.SetInvalid(!shiftOk);
             if (altOk) p.AltitudeKm = alt;
             if (incOk) p.Inclination = inc.Value;
             if (tolOk) p.TolerancePct = tol.Value;
             if (driftOk) p.DriftPerYear = drift.Value;
             if (revsOk) p.Revolutions = revs.Value;
-            if (!(altOk && incOk && tolOk && driftOk && revsOk)) why = L("FieldsBad");
+            if (planesOk) p.Planes = planes.Value;
+            if (spacingOk) p.SpacingDeg = spacing;
+            if (shiftOk) p.PlanePhaseDeg = shift;
+            if (!(altOk && incOk && tolOk && driftOk && revsOk && planesOk && spacingOk && shiftOk)) why = L("FieldsBad");
             return why == null;
         }
 
@@ -357,7 +403,7 @@ namespace RelayFormation
         Settings MakeSettings()
         {
             var p = Prefs();
-            return new Settings
+            var s = new Settings
             {
                 Altitude = p.AltitudeKm.HasValue ? p.AltitudeKm.Value * 1000.0 : (double?)null,
                 Inclination = p.Inclination,
@@ -366,7 +412,13 @@ namespace RelayFormation
                 Revolutions = p.Revolutions,
                 Year = KSPUtil.dateTimeFormatter.Year,
                 Now = Planetarium.GetUniversalTime(),
+                Planes = p.Planes,
+                PlaneSpacingDeg = p.SpacingDeg,
+                PlanePhaseDeg = p.PlanePhaseDeg,
             };
+            foreach (var kv in p.PlaneOf)
+                if (kv.Value < p.Planes) s.PlaneOf[kv.Key.ToString(CultureInfo.InvariantCulture)] = kv.Value;
+            return s;
         }
 
         /// <summary>What the plan depends on besides time: the set, the marks and the fields.</summary>
@@ -374,9 +426,12 @@ namespace RelayFormation
         {
             var p = Prefs();
             var sb = new StringBuilder(body?.bodyName ?? "-");
-            foreach (var r in relays) sb.Append('|').Append(r.Vessel.persistentId).Append(p.Excluded.Contains(r.Vessel.persistentId) ? '-' : '+');
+            foreach (var r in relays) sb.Append('|').Append(r.Vessel.persistentId).Append(p.Includes(r.Vessel.persistentId, r.OfContract) ? '+' : '-');
             sb.Append('|').Append(p.AltitudeKm).Append('|').Append(p.Inclination).Append('|').Append(p.TolerancePct)
-              .Append('|').Append(p.DriftPerYear).Append('|').Append(p.Revolutions);
+              .Append('|').Append(p.DriftPerYear).Append('|').Append(p.Revolutions)
+              .Append('|').Append(p.Planes).Append('|').Append(p.SpacingDeg).Append('|').Append(p.PlanePhaseDeg);
+            foreach (var r in relays)
+                if (p.PlaneOf.TryGetValue(r.Vessel.persistentId, out int pl) && pl < p.Planes) sb.Append('|').Append(r.Vessel.persistentId).Append('@').Append(pl);
             return sb.ToString();
         }
 
@@ -408,10 +463,12 @@ namespace RelayFormation
         void Refresh()
         {
             if (window == null) return;
+            bodies = RelayScan.Bodies();   // a relay dropped at another body in this scene is seen at once
             if (body == null || !bodies.Contains(body))
             {
                 var before = body;
                 PickBody();
+                result = body != before ? null : result;
                 // the fields belong to the body: never write one body's fields into another's settings
                 if (body != before) LoadFields();
             }
@@ -434,6 +491,17 @@ namespace RelayFormation
             HsUi.Set(altAuto, body != null && mean > 0 && Prefs().AltitudeKm == null ? L("AltitudeAuto", Whole((mean - body.Radius) / 1000)) : "");
 
             int included = relays.Count(r => r.Input.Included);
+            var pp = Prefs();
+            string planesNote = "";
+            if (pp.Planes > 1)
+            {
+                int orbiting = relays.Count(r => r.Input.Included && r.Input.Orbiting);
+                int full = (Math.Max(2, orbiting) + pp.Planes - 1) / pp.Planes;
+                string sp = pp.SpacingDeg.HasValue ? null : Num(Planner.SpacingDeg(MakeSettings(), pp.Planes), 1);
+                string sh = pp.PlanePhaseDeg.HasValue ? null : Num(180.0 / Math.Max(1, full), 1);
+                planesNote = sp != null && sh != null ? L("PlanesAutoBoth", sp, sh) : sp != null ? L("PlanesAutoSpacing", sp) : sh != null ? L("PlanesAutoShift", sh) : "";
+            }
+            HsUi.Set(planesAuto, planesNote);
             if (missing.Count > 0) countButton.SetEnabled(false, L("Locked") + "\n" + string.Join("\n", missing));
             else if (!fieldsOk) countButton.SetEnabled(false, fieldsWhy);
             else if (included < 2) countButton.SetEnabled(false, L("NeedTwo"));
@@ -446,7 +514,7 @@ namespace RelayFormation
             var prefs = Prefs();
             HsUi.Show(forgetButton, prefs.Written != null);
             HsUi.Set(keptNote, prefs.Written == null ? ""
-                : prefs.Kept != null ? L("KeptNote", KSPUtil.PrintDate(prefs.Written.Epoch, true, false))
+                : prefs.Kept != null ? SameSet(prefs.Written) ? L("KeptNote", KSPUtil.PrintDate(prefs.Written.Epoch, true, false)) : L("KeptOthers")
                 : L("KeptChanged"));
 
             bool fresh = result != null && resultKey == Key();
@@ -461,12 +529,71 @@ namespace RelayFormation
                 writeButton.SetTip(noAlarms != null ? L("TipWrite") + "\n\n" + L(noAlarms) : L("TipWrite"));
             }
             foreach (var row in resultRows) UpdateFirst(row, ut);
+            // the last maneuver is flown: how does the formation stand now
+            if (FormationRun.CountWanted && body == FormationRun.Body)
+            {
+                FormationRun.CountWanted = false;
+                if (included >= 2 && missing.Count == 0 && fieldsOk) Count();   // comes back here once more
+            }
+
+            var chosen = Prefs();
+            HsUi.Show(evenButton, fresh && canEven);
+            HsUi.Show(nearestButton, chosen.Planes > 1 && relays.Any(r => r.Input.Included && chosen.PlaneOf.ContainsKey(r.Vessel.persistentId)));
+            HsUi.Show(planesRow, evenButton.gameObject.activeSelf || nearestButton.gameObject.activeSelf);
+
+            bool flown = FormationRun.On;
+            if (flown)
+            {
+                string busy = L("RunBusy");
+                countButton.SetEnabled(false, busy);
+                writeButton.SetEnabled(false, busy);
+                forgetButton.SetEnabled(false, busy);
+                evenButton.SetEnabled(false, busy);
+                nearestButton.SetEnabled(false, busy);
+            }
+            else
+            {
+                forgetButton.SetEnabled(true);
+                forgetButton.SetTip(L("TipForget"));
+                evenButton.SetEnabled(true);
+                evenButton.SetTip(L("TipEven"));
+                nearestButton.SetEnabled(true);
+                nearestButton.SetTip(L("TipNearest"));
+            }
+            HsUi.Show(runButton, FormationRun.Possible && (flown || missing.Count == 0 && relays.Any(r => r.OurNodes > 0)));
+            runButton.SetText(L(flown ? "RunStop" : FormationRun.Halted(body) ? "RunOn" : "Run"));
+            runButton.SetTip(L(flown ? "TipRunStop" : "TipRun"));
+            string run = FormationRun.Text(body, out bool halted);
+            HsUi.Set(runText, run ?? "", halted ? HsStyle.Ember : HsStyle.Birch);
+            HsUi.Show(runText, run != null);
             window.FitHeight();
+        }
+
+        void RunClicked()
+        {
+            HsUi.Set(status, "");
+            FormationRun.Press(body);
+            nextAt = 0;
+        }
+
+        /// <summary>Are the relays of the formation now the ones the written one has places for (Planner.FixedFits): with others a new one is counted.</summary>
+        bool SameSet(FixedFormation f)
+        {
+            var s = MakeSettings();
+            double limit = Planner.Limit(s);
+            // several planes: a relay far from its own (the last count says so) is left out, and the rest go to the written places
+            bool Far(string id) => s.Planes > 1 && !f.Slots.ContainsKey(id) && result != null
+                && result.Rows.Any(x => x.Input.Id == id && x.Status == RowStatus.OffPlane);
+            // the members as the planner takes them: one on another plane is not of the formation, whoever ticked it
+            var now = relays.Where(r => r.Input.Included && r.Input.Orbiting && r.Input.Mobility != Mobility.Unknown
+                                        && Math.Abs(Kepler.Deg(r.Input.Orbit.Inc) - s.Inclination) <= limit)
+                            .Select(r => r.Input.Id).Where(id => !Far(id)).ToList();
+            return now.Count == f.Slots.Count && now.All(f.Slots.ContainsKey);
         }
 
         void FillRelays()
         {
-            string key = string.Join("|", relays.Select(r => r.Vessel.persistentId));
+            string key = string.Join("|", relays.Select(r => r.Vessel.persistentId + " " + r.Input.Name));
             if (key != relayKey)
             {
                 relayKey = key;
@@ -477,17 +604,18 @@ namespace RelayFormation
                     var info = relays[i];
                     var ui = new RelayRowUi { Row = new HsRow(relayBox, i % 2 == 1), Info = info };
                     uint id = info.Vessel.persistentId;
-                    ui.Toggle = HsToggle.Create(ui.Row.T, info.Input.Name, () => !Prefs().Excluded.Contains(id), on =>
+                    bool ofContract = info.OfContract;
+                    ui.Toggle = HsToggle.Create(ui.Row.T, info.Input.Name, () => Prefs().Includes(id, ofContract), on =>
                     {
-                        var p = Prefs();
-                        if (on) p.Excluded.Remove(id);
-                        else p.Excluded.Add(id);
+                        Prefs().Include(id, ofContract, on);
                         nextAt = 0;
-                    });
-                    HsUi.Tooltip(ui.Toggle, L("TipToggle"));
+                    }, false);
+                    HsUi.Tooltip(ui.Toggle, info.Input.Name + "\n\n" + L(ofContract ? "TipToggleContract" : "TipToggle"));
                     ui.Orbit = ui.Row.Number(ColOrbit);
                     ui.Have = ui.Row.Number(ColHave);
                     ui.Engine = ui.Row.Label("", ColEngine, HsStyle.SizeLabel, HsStyle.Lichen);
+                    ui.Plane = HsButton.Create(ui.Row.T, "", () => CyclePlane(id), false, ColPlaneSel);
+                    ui.Plane.SetTip(L("TipPlaneSel"));
                     relayRows.Add(ui);
                 }
             }
@@ -513,12 +641,73 @@ namespace RelayFormation
                     case Mobility.Unknown: eng = L("EnginesUnread"); ec = HsStyle.Ember; break;
                     default: eng = info.Engine ?? ""; break;
                 }
-                if (info.OurNodes > 0)
-                    eng += " · " + L("OurNodes", info.OurNodes);
+                if (info.OurNodes > 0)   // first: the end of a long engine name is what the column cuts
+                    eng = L("OurNodes", info.OurNodes) + (eng.Length > 0 ? " · " + eng : "");
+                HsUi.Whole(ui.Engine, eng);
                 HsUi.Set(ui.Engine, eng, ec);
+                var pr = Prefs();
+                HsUi.Show(ui.Plane, pr.Planes > 1);
+                ui.Plane.SetText(pr.PlaneOf.TryGetValue(info.Vessel.persistentId, out int pl) && pl < pr.Planes
+                    ? (pl + 1).ToString(CultureInfo.InvariantCulture) : L("PlaneAuto"));
             }
+            HsUi.Show(planeHead, Prefs().Planes > 1);
             HsUi.Set(empty, relays.Count == 0 ? L("NoRelays") : "");
             HsUi.Show(empty, relays.Count == 0);
+        }
+
+        internal static string HomeName() => FlightGlobals.GetHomeBody()?.displayName.LocalizeRemoveGender() ?? "Kerbin";
+
+        /// <summary>The plane button of a relay: auto → 1 → 2 → … → auto.</summary>
+        void CyclePlane(uint id)
+        {
+            var p = Prefs();
+            int next = p.PlaneOf.TryGetValue(id, out int now) && now < p.Planes ? now + 1 : 0;
+            if (next >= p.Planes) p.PlaneOf.Remove(id);
+            else p.PlaneOf[id] = next;
+            nextAt = 0;
+        }
+
+        /// <summary>«Spread evenly»: gives each relay its plane, as many in each as can be, and counts; the price is seen before anything is written.</summary>
+        void Even()
+        {
+            if (body == null || result == null) return;
+            Dictionary<string, int> planes;
+            try
+            {
+                relays = RelayScan.Find(body, Prefs());
+                planes = Evener.Find(RelayScan.BodyOf(body), relays.Select(r => r.Input).ToList(), MakeSettings(), result);
+            }
+            catch (Exception e)
+            {
+                Log.Error($"planes not evened: {e}");
+                HsUi.Set(status, L("CountFailed"), HsStyle.Ember);
+                return;
+            }
+            if (planes == null)
+            {
+                canEven = false;
+                HsUi.Set(status, L("EvenCannot"), HsStyle.Ember);
+                Refresh();
+                return;
+            }
+            double before = Total(result);
+            var p = Prefs();
+            foreach (var kv in planes)
+                if (uint.TryParse(kv.Key, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint id)) p.PlaneOf[id] = kv.Value;
+            Count();
+            if (result != null && result.Verdict == Verdict.Ok)
+                HsUi.Set(status, L("Evened", string.Join(", ", result.Planes.Select(x => x.Count.ToString(CultureInfo.InvariantCulture))), Num(Total(result), 1), Num(before, 1)), HsStyle.Birch);
+        }
+
+        static double Total(FormationResult f) => f.Rows.Where(r => r.Status == RowStatus.Planned).Sum(r => r.DvNeed);
+
+        /// <summary>Takes the choice of planes back from all relays of the body.</summary>
+        void NearestPlanes()
+        {
+            var p = Prefs();
+            foreach (var r in relays) p.PlaneOf.Remove(r.Vessel.persistentId);
+            if (result != null) Count();
+            else Refresh();
         }
 
         // ------------------------------------------------------------------ counting
@@ -534,6 +723,8 @@ namespace RelayFormation
                 s.Fixed = Prefs().Kept;
                 result = Planner.Plan(RelayScan.BodyOf(body), relays.Select(r => r.Input).ToList(), s);
                 resultRelays = relays;
+                canEven = s.Planes > 1 && Evener.Possible(RelayScan.BodyOf(body), relays.Select(r => r.Input).ToList(), s, result);
+                CheckLinks(result, relays);
                 resultKey = Key();
                 HsUi.Set(status, "");
                 Log.Info(Describe(result, s));
@@ -544,6 +735,7 @@ namespace RelayFormation
                 // no old table under «count again»: it would be taken for the new one
                 Log.Error($"count failed: {e}");
                 result = null;
+                canEven = false;
                 foreach (Transform child in resultBox) Destroy(child.gameObject);
                 resultRows.Clear();
                 HsUi.Show(resultTable, false);
@@ -554,6 +746,30 @@ namespace RelayFormation
             Refresh();
         }
 
+        /// <summary>Relays of the plan whose link check failed (their rows say so: a missing warning is not «the line is clear»).</summary>
+        readonly HashSet<RelayResult> linksUnchecked = new HashSet<RelayResult>();
+
+        /// <summary>The warning «no link at the burn» (Comms) for every relay with a plan; a failure leaves the plan without it.</summary>
+        void CheckLinks(FormationResult f, List<RelayInfo> infos)
+        {
+            linksUnchecked.Clear();
+            foreach (var r in f.Rows.Where(x => x.Status == RowStatus.Planned))
+            {
+                var info = infos.FirstOrDefault(x => x.Input == r.Input);
+                if (info == null) continue;
+                try
+                {
+                    Comms.Check(body, info.Vessel, r);
+                }
+                catch (Exception e)
+                {
+                    foreach (var b in r.Burns) b.Blocked = null;
+                    linksUnchecked.Add(r);
+                    Log.Warning($"link check of «{info.Vessel.vesselName}» failed, its burns go without the warning: {e}");
+                }
+            }
+        }
+
         string Describe(FormationResult f, Settings s)
         {
             var sb = new StringBuilder();
@@ -561,13 +777,18 @@ namespace RelayFormation
             if (f.A != null) sb.Append($" ({f.A}, {f.B}, {f.Value:F3})");
             sb.Append($"; a={f.TargetA:F0} i={Kepler.Deg(f.TargetInc):F3} lan={Kepler.Deg(f.TargetLan):F3} T={f.TargetPeriod:F1}");
             sb.Append($" anchor={f.AnchorName ?? "-"} kept={f.FromFixed} gaps {f.MinGapDeg:F3}..{f.MaxGapDeg:F3}");
+            if (f.Planes.Count > 1)
+            {
+                sb.Append($" planes {f.Planes.Count}, spacing {f.PlaneSpacingDeg:F3}, shift {f.PlanePhaseDeg:F3}:");
+                foreach (var p in f.Planes) sb.Append($" [lan {Kepler.Deg(p.Lan):F3}, {p.Count}, gaps {p.MinGapDeg:F3}..{p.MaxGapDeg:F3}]");
+            }
             foreach (var r in f.Rows)
             {
                 sb.Append($"\n  «{r.Input.Name}» {r.Status}");
                 if (r.Status == RowStatus.Anchor) sb.Append($" ({r.AnchorReason}, lacking {r.DvLacking:F2})");
-                sb.Append($" slot {r.Slot} at {r.SlotPhaseDeg:F3} shift {r.PhaseShiftDeg:F3} plane {r.PlaneDeg:F3} dv {r.DvNeed:F3}/{r.Input.DvHave:F1} drift {r.DriftNowPerYear:F3}");
+                sb.Append($" plane {r.Plane} slot {r.Slot} at {r.SlotPhaseDeg:F3} shift {r.PhaseShiftDeg:F3} plane {r.PlaneDeg:F3} dv {r.DvNeed:F3}/{r.Input.DvHave:F1} drift {r.DriftNowPerYear:F3}");
                 foreach (var b in r.Burns)
-                    sb.Append($"\n     {b.Kind} @{b.Ut:F1} dV({b.Node.X:F4}, {b.Node.Y:F4}, {b.Node.Z:F4}) |{b.Dv:F3}| {b.Duration:F1}s → a={b.After.A:F0} e={b.After.E:F5} i={Kepler.Deg(b.After.Inc):F3} lan={Kepler.Deg(b.After.Lan):F3}");
+                    sb.Append($"\n     {b.Kind} @{b.Ut:F1} dV({b.Node.X:F4}, {b.Node.Y:F4}, {b.Node.Z:F4}) |{b.Dv:F3}| {b.Duration:F1}s → a={b.After.A:F0} e={b.After.E:F5} i={Kepler.Deg(b.After.Inc):F3} lan={Kepler.Deg(b.After.Lan):F3}{(b.Blocked != null ? " behind " + b.Blocked : "")}");
             }
             foreach (var o in f.Overlaps) sb.Append($"\n  overlap «{o.a}» «{o.b}» {o.apart:F0}s");
             return sb.ToString();
@@ -581,16 +802,19 @@ namespace RelayFormation
             HsUi.Show(summary, true);
             HsUi.Set(summary, Summary(f), f.Verdict == Verdict.Ok ? HsStyle.Birch : HsStyle.Ember);
             HsUi.Show(resultTable, f.Rows.Count > 0);
+            HsUi.Show(planeNoHead, f.Planes.Count > 1);
             int i = 0;
-            // the formation by its places first, then the relays without a place, the errors, and those left out last
-            var ordered = f.Rows.OrderBy(RowOrder).ThenBy(r => r.Slot).ToList();
+            // the formation by its planes and places first, then the relays without a place, the errors, and those left out last
+            var ordered = f.Rows.OrderBy(RowOrder).ThenBy(r => r.Plane).ThenBy(r => r.Slot).ToList();
             foreach (var r in ordered)
             {
                 var info = resultRelays.FirstOrDefault(x => x.Input == r.Input);
                 bool stripe = i++ % 2 == 1;
                 var row = new HsRow(resultBox, stripe);
-                row.Label(r.Input.Name, -1, HsStyle.SizeTable, r.Status == RowStatus.Excluded ? HsStyle.Mist : HsStyle.Birch);
+                HsUi.Whole(row.Label("", -1, HsStyle.SizeTable, r.Status == RowStatus.Excluded ? HsStyle.Mist : HsStyle.Birch), r.Input.Name);
                 bool member = r.Slot >= 0;
+                if (f.Planes.Count > 1)
+                    Cell(row, ColPlaneNo, r.Plane >= 0 ? (r.Plane + 1).ToString(CultureInfo.InvariantCulture) : "", r.Status == RowStatus.OffPlane ? HsStyle.Ember : (Color?)null);
                 Cell(row, ColPlace, member ? (r.Slot + 1).ToString(CultureInfo.InvariantCulture) : "");
                 Cell(row, ColShift, r.Status == RowStatus.Planned ? L("Deg", NumberFormat.Signed(r.PhaseShiftDeg, 1, Ru)) : "");
                 Cell(row, ColPlane, member || r.Status == RowStatus.OffPlane
@@ -673,7 +897,8 @@ namespace RelayFormation
             {
                 case Verdict.TooFew: return L("VerdictTooFew");
                 case Verdict.AnchorsPeriod: return L("VerdictAnchorsPeriod", f.A, f.B, Num(f.Value, 1)) + "\n" + L("VerdictWhy");
-                case Verdict.AnchorsPlane: return L("VerdictAnchorsPlane", f.A, f.B, Num(f.Value, 1)) + "\n" + L("VerdictWhy");
+                case Verdict.AnchorsPlane: return L(f.Planes.Count > 1 || Prefs().Planes > 1 ? "VerdictAnchorsPlanes" : "VerdictAnchorsPlane", f.A, f.B, Num(f.Value, 1)) + "\n" + L("VerdictWhy");
+                case Verdict.AnchorsPhase: return L("VerdictAnchorsPhase", f.A, f.B, Num(f.Value, 1), Num(f.PlanePhaseDeg, 1)) + "\n" + L("VerdictWhy");
                 case Verdict.AltitudeLow: return L("VerdictLow", Whole((f.Value - body.Radius) / 1000));
                 case Verdict.AltitudeHigh: return L("VerdictHigh", Whole((f.Value - body.Radius) / 1000));
             }
@@ -682,7 +907,19 @@ namespace RelayFormation
             sb.Append(L("SumOrbit", Whole((f.TargetA - body.Radius) / 1000), Num(Kepler.Deg(f.TargetInc), 1),
                 Num(Kepler.Deg(f.TargetLan), 1), KSPUtil.PrintDateDeltaCompact(f.TargetPeriod, true, false)));
             sb.Append('\n');
-            if (Math.Abs(f.MaxGapDeg - f.MinGapDeg) < 0.05) sb.Append(L("SumGaps", members, Num(f.MinGapDeg, 1)));
+            if (f.Planes.Count > 1)
+            {
+                sb.Append(L("SumPlanes", f.Planes.Count, Num(Math.Abs(f.PlaneSpacingDeg), 1), Num(f.PlanePhaseDeg, 1)));
+                for (int p = 0; p < f.Planes.Count; p++)
+                {
+                    var pl = f.Planes[p];
+                    sb.Append('\n').Append(pl.Count == 0 ? L("SumPlaneEmpty", p + 1, Num(Kepler.Deg(pl.Lan), 1))
+                        : pl.Count == 1 ? L("SumPlaneOne", p + 1, Num(Kepler.Deg(pl.Lan), 1))
+                        : Math.Abs(pl.MaxGapDeg - pl.MinGapDeg) < 0.05 ? L("SumPlane", p + 1, Num(Kepler.Deg(pl.Lan), 1), pl.Count, Num(pl.MinGapDeg, 1))
+                        : L("SumPlaneUneven", p + 1, Num(Kepler.Deg(pl.Lan), 1), pl.Count, Num(pl.MinGapDeg, 1), Num(pl.MaxGapDeg, 1)));
+                }
+            }
+            else if (Math.Abs(f.MaxGapDeg - f.MinGapDeg) < 0.05) sb.Append(L("SumGaps", members, Num(f.MinGapDeg, 1)));
             else sb.Append(L("SumGapsUneven", members, Num(f.MinGapDeg, 1), Num(f.MaxGapDeg, 1)));
             if (f.AnchorName != null) sb.Append('\n').Append(L("SumAnchor", f.AnchorName));
             else if (f.FromFixed) sb.Append('\n').Append(L("SumKept"));
@@ -711,6 +948,7 @@ namespace RelayFormation
                     return L("NoteNotOrbiting");
                 case RowStatus.OffPlane:
                     c = HsStyle.Ember;
+                    if (r.Plane >= 0) return L("NoteOffPlaneN", r.Plane + 1, Num(r.InclinationOffDeg, 1));
                     return Math.Abs(s.Inclination - 90) < 0.5
                         ? L("NoteOffPolar", Num(r.InclinationOffDeg, 1))
                         : L("NoteOffPlane", Num(r.InclinationOffDeg, 1), Num(s.Inclination, 0));
@@ -739,6 +977,14 @@ namespace RelayFormation
                     parts.Add(string.Join(", ", r.Burns.Select(b => NodeWriter.BurnName(b.Kind) + " " + L("Ms", Num(b.Dv, 2)))));
                     if (r.PhasingRevolutions > s.Revolutions) parts.Add(L("NoteMoreRevs", r.PhasingRevolutions));
                     if (r.Burns.Any(b => b.Dv < 0.5)) parts.Add(L("NoteSmall"));
+                    if (linksUnchecked.Contains(r)) parts.Add(L("NoteLinkUnchecked"));
+                    var behind = r.Burns.OrderBy(b => b.Ut).Select((b, k) => (b, k)).Where(x => x.b.Blocked != null).ToList();
+                    if (behind.Count > 0)
+                    {
+                        c = HsStyle.Ember;
+                        parts.Add(L("NoteBlocked", string.Join(", ", behind.Select(x => (x.k + 1).ToString(CultureInfo.InvariantCulture))),
+                            string.Join(", ", behind.Select(x => x.b.Blocked).Distinct()), HomeName()));
+                    }
                     if (info != null && info.NeedsPower)
                     {
                         double longest = r.Burns.Max(b => b.Duration);
@@ -761,6 +1007,24 @@ namespace RelayFormation
             var lines = new List<string>();
             foreach (var o in f.Overlaps)
                 lines.Add(L("WarnOverlap", o.a, o.b, KSPUtil.PrintDateDeltaCompact(Math.Max(1, o.apart), true, true)));
+            if (f.Verdict == Verdict.Ok && f.Planes.Count > 1 && Evener.Spread(f) > 0)
+            {
+                string counts = string.Join(", ", f.Planes.Select(p => p.Count.ToString(CultureInfo.InvariantCulture)));
+                lines.Add(Evener.Spread(f) == 1 ? L("WarnUnevenOne", counts) : L(canEven ? "WarnUnevenCan" : "WarnUnevenCannot", counts));
+            }
+            if (f.Verdict == Verdict.Ok && body != null)
+            {
+                var b = RelayScan.BodyOf(body);
+                var there = b.MoonAt(f.TargetA, f.TargetA);
+                if (there != null) lines.Add(L("WarnMoonHeight", there.Name, Whole(Math.Max(0, (there.Low - b.Radius) / 1000)), Whole((there.High - b.Radius) / 1000)));
+                else
+                {
+                    // the orbits on the way: after every burn but the last, which is the formation's own
+                    var way = f.Rows.Where(r => r.Status == RowStatus.Planned).SelectMany(r => r.Burns.OrderBy(x => x.Ut).Take(Math.Max(0, r.Burns.Count - 1)))
+                        .Select(x => b.MoonAt(x.After.A * (1 - x.After.E), x.After.A * (1 + x.After.E))).FirstOrDefault(m => m != null);
+                    if (way != null) lines.Add(L("WarnMoonWay", way.Name));
+                }
+            }
             return string.Join("\n", lines);
         }
 
@@ -827,15 +1091,14 @@ namespace RelayFormation
                 }
             }
             sc.Prune(Planetarium.GetUniversalTime());
+            FormationRun.NewPlan();
             int kept = sc.Writes.Values.Sum(Alarms.Kept);
             if (kept > 0) Log.Info($"{kept} old alarm(s) are in a clock that is not running now: they go with the first writing after it is back");
             // The formation is kept for «count again» only when the whole plan went in.
             var prefs = Prefs();
             if (failed.Count == 0 && skipped == 0)
             {
-                prefs.Written = result.ToFixed();
-                prefs.WrittenAltitudeKm = prefs.AltitudeKm;
-                prefs.WrittenInclination = prefs.Inclination;
+                prefs.MarkWritten(result.ToFixed());
             }
             string msg = nodes > 0 ? L("Written", nodes, relaysWritten) : L("WrittenNone");
             if (alarms.Set > 0 && alarms.Failed == 0)

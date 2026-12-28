@@ -17,6 +17,8 @@ namespace RelayFormation
         public bool NeedsPower;
         public double PowerRate, PowerStored;
         public bool HasGenerator;
+        /// <summary>A contract has put it here (a satellite to repair or to finish): out of the formation until the player ticks it.</summary>
+        public bool OfContract;
         /// <summary>Maneuver nodes on it: all, and those this mod wrote (still ahead).</summary>
         public int Nodes, OurNodes;
         public double NextOurNode;
@@ -82,12 +84,22 @@ namespace RelayFormation
                 Radius = b.Radius,
                 SafeRadius = b.Radius + Math.Max(atm, terrain) + Math.Max(5000, 0.01 * b.Radius),
                 MaxRadius = 0.9 * soi,
+                Moons = b.orbitingBodies.Where(m => m != null && m.orbit != null && Known(m)).Select(m => new MoonBand
+                {
+                    Name = m.displayName.LocalizeRemoveGender(),
+                    Low = m.orbit.PeR - m.sphereOfInfluence,
+                    High = m.orbit.ApR + m.sphereOfInfluence,
+                }).OrderBy(m => m.Low).ToList(),
             };
         }
+
+        /// <summary>A moon the player knows of: another mod may keep bodies undiscovered (their name unknown), and a warning would give one away.</summary>
+        static bool Known(CelestialBody b) => b.DiscoveryInfo == null || b.DiscoveryInfo.HaveKnowledgeAbout(DiscoveryLevels.Name);
 
         public static List<RelayInfo> Find(CelestialBody body, FormationScenario.BodyPrefs prefs)
         {
             var list = new List<RelayInfo>();
+            var sc = FormationScenario.Instance;
             foreach (var v in Candidates().Where(v => v.mainBody == body).OrderBy(v => v.GetDisplayName()))
             {
                 var info = new RelayInfo { Vessel = v };
@@ -96,7 +108,7 @@ namespace RelayFormation
                     Id = v.persistentId.ToString(),
                     Name = v.GetDisplayName(),
                     Orbit = ElementsOf(v.orbit),
-                    Included = !prefs.Excluded.Contains(v.persistentId),
+                    Included = prefs.Includes(v.persistentId, sc != null && sc.IsContractShip(v)),
                     Orbiting = v.situation == Vessel.Situations.ORBITING && v.orbit.eccentricity < 1,
                 };
                 info.Input = input;
@@ -110,9 +122,37 @@ namespace RelayFormation
                     Log.Warning($"engines of «{v.vesselName}» not read: {e}");
                     input.Mobility = Mobility.Unknown;
                 }
+                info.OfContract = sc != null && sc.IsContractShip(v);
                 list.Add(info);
             }
+            // relays dropped by one carrier have one name: told apart by a number, in the tables, the verdict and the alarms
+            foreach (var same in list.GroupBy(r => r.Input.Name).Where(g => g.Count() > 1).ToList())
+            {
+                int n = 0;
+                foreach (var r in same.OrderBy(r => r.Vessel.launchTime).ThenBy(r => r.Vessel.persistentId))
+                    if (++n > 1) r.Input.Name += $" ({n})";
+            }
             return list;
+        }
+
+        /// <summary>A ship by its persistentId; null — there is none. By the list, not by FlightGlobals.FindVessel: opening the list of saves empties the game's table of ships until
+        /// the next scene.</summary>
+        public static Vessel Ship(uint id) => FlightGlobals.Vessels.FirstOrDefault(v => v != null && v.persistentId == id);
+
+        /// <summary>The engine of any ship and what it can do, loaded or not; not read (an error, in the log) — <see cref="Mobility.Unknown"/>.</summary>
+        public static RelayInfo Engine(Vessel v)
+        {
+            var info = new RelayInfo { Vessel = v, Input = new RelayInput { Name = v.GetDisplayName() } };
+            try
+            {
+                Propulsion(v, info);
+            }
+            catch (Exception e)
+            {
+                Log.Warning($"engines of «{v.vesselName}» not read: {e}");
+                info.Input.Mobility = Mobility.Unknown;
+            }
+            return info;
         }
 
         sealed class Way
@@ -163,7 +203,7 @@ namespace RelayFormation
                         }
                         w.Thrust += r.thrusterPower * 1000;
                     }
-                    if (MakesPower(pm)) generator = true;
+                    if (!generator && MakesPower(pm, proto == null ? null : Saved(proto, part, mi)?.moduleValues)) generator = true;
                 }
             }
 
@@ -255,6 +295,12 @@ namespace RelayFormation
         /// The saved modules follow the prefab's order; a module not found counts as on.</summary>
         static bool SavedEnabled(ProtoPartSnapshot proto, Part prefab, int index)
         {
+            string v = Saved(proto, prefab, index)?.moduleValues?.GetValue("isEnabled");
+            return v == null || !v.Equals("False", StringComparison.OrdinalIgnoreCase);
+        }
+
+        static ProtoPartModuleSnapshot Saved(ProtoPartSnapshot proto, Part prefab, int index)
+        {
             var name = prefab.Modules[index].moduleName;
             int nth = 0;
             for (int i = 0; i < index; i++)
@@ -263,20 +309,22 @@ namespace RelayFormation
             {
                 if (m.moduleName != name) continue;
                 if (nth-- > 0) continue;
-                string v = m.moduleValues?.GetValue("isEnabled");
-                return v == null || !v.Equals("False", StringComparison.OrdinalIgnoreCase);
+                return m;
             }
-            return true;
+            return null;
         }
 
         /// <summary>A module that makes electric charge: a solar panel, a generator of the stock (charge among its outputs),
-        /// a converter making charge, or a generator of a mod by its class name (KSPIE).</summary>
-        static bool MakesPower(PartModule pm)
+        /// a converter making charge, a process of Kerbalism making charge, or a generator of a mod by its class name (KSPIE; its beam
+        /// generators are transmitters that take charge). <paramref name="saved"/> — the module's saved values on a part not loaded.</summary>
+        static bool MakesPower(PartModule pm, ConfigNode saved)
         {
             if (pm is ModuleDeployableSolarPanel) return true;
             if (pm is ModuleGenerator g) return g.resHandler?.outputResources?.Any(r => r.name == "ElectricCharge") == true;
             if (pm is ModuleResourceConverter c) return c.outputList?.Any(r => r.ResourceName == "ElectricCharge") == true;
             string cls = pm.GetType().Name;
+            if (cls.StartsWith("ProcessController", StringComparison.Ordinal)) return KerbalismPower.Makes(pm, saved);
+            if (cls.IndexOf("BeamGenerator", StringComparison.OrdinalIgnoreCase) >= 0) return false;
             return cls.IndexOf("SolarPanel", StringComparison.OrdinalIgnoreCase) >= 0
                    || cls.IndexOf("Generator", StringComparison.OrdinalIgnoreCase) >= 0;
         }

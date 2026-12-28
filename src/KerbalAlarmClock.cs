@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 
@@ -89,7 +90,7 @@ namespace RelayFormation
                 t.GetField("Notes").SetValue(alarm, notes);
                 t.GetField("AlarmMarginSecs").SetValue(alarm, margin);
                 var action = t.GetProperty("AlarmActionConvert");
-                action.SetValue(alarm, Enum.Parse(action.PropertyType, "KillWarp"));
+                action.SetValue(alarm, Enum.Parse(action.PropertyType, Action));
             }
             catch (Exception e)
             {
@@ -98,6 +99,54 @@ namespace RelayFormation
                 detailsWarned = true;
             }
             return id;
+        }
+
+        static object Alarm(string id) => (alarms?.GetValue(null) as IEnumerable)?.Cast<object>().FirstOrDefault(a => Id(a) == id);
+
+        static string Id(object alarm) => (string)alarm.GetType().GetField("ID").GetValue(alarm);
+
+        /// <summary>All alarms: has it rung already, does it stop the warp.</summary>
+        public static List<(string id, string title, double ut, bool rung, bool stops)> All()
+        {
+            var list = new List<(string, string, double, bool, bool)>();
+            try
+            {
+                foreach (object a in (alarms?.GetValue(null) as IEnumerable)?.Cast<object>() ?? Enumerable.Empty<object>())
+                {
+                    var t = a.GetType();
+                    bool rung = t.GetField("Triggered")?.GetValue(a) is bool b && b;
+                    double ut = Convert.ToDouble(t.GetProperty("AlarmTimeUT").GetValue(a, null));
+                    string action = t.GetProperty("AlarmActionConvert").GetValue(a, null).ToString();
+                    list.Add((Id(a), t.GetField("Name")?.GetValue(a) as string ?? "?", ut, rung, !action.StartsWith(Silent, StringComparison.Ordinal) && action != "MessageOnly"));
+                }
+            }
+            catch (Exception e)
+            {
+                if (!allWarned) Log.Warning($"the alarms of Kerbal Alarm Clock are not read, they will stop the formation only when they ring: {e}");
+                allWarned = true;
+            }
+            return list;
+        }
+
+        const string Silent = "DoNothing", Action = "KillWarp";
+        static bool allWarned;
+
+        /// <summary>An alarm made here (<see cref="Add"/>) does nothing when its time comes, or again what it was made for. False — it is not there.</summary>
+        public static bool Silence(string id, bool on)
+        {
+            try
+            {
+                object a = Alarm(id);
+                if (a == null) return false;
+                var p = a.GetType().GetProperty("AlarmActionConvert");
+                p.SetValue(a, Enum.Parse(p.PropertyType, on ? Silent : Action));
+                return true;
+            }
+            catch (Exception e)
+            {
+                Log.Warning($"an alarm in Kerbal Alarm Clock is not {(on ? "silenced, it will stop the formation" : "given its action back, it will not ring")}: {e.Message}");
+                return false;
+            }
         }
 
         /// <summary>Deletes an alarm; one that is gone already (the player closed it) is no error.</summary>
